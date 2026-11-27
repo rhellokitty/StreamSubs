@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import {
+  COLOR_THEMES,
   createDefaultStudioSettings,
   hexToRgba,
   resolveFontFamilyStack,
@@ -115,6 +116,7 @@ function getWordStyle(index) {
   const glowStrong = hexToRgba(s.highlightColor, 88)
   const glowMid = hexToRgba(s.highlightColor, 52)
   const glowSoft = hexToRgba(s.highlightColor, 26)
+  const matchedTheme = COLOR_THEMES.find((t) => t.id === s.colorTheme)
 
   const style = {
     '--word-idx': index,
@@ -127,6 +129,10 @@ function getWordStyle(index) {
     '--glow-mid': glowMid,
     '--glow-soft': glowSoft,
     '--text-alpha': textAlpha,
+  }
+
+  if (active && matchedTheme?.highlightGradient) {
+    style.backgroundImage = matchedTheme.highlightGradient
   }
 
   if (s.hollowText) {
