@@ -443,6 +443,28 @@ function handleRemoveDictionaryRule(id) {
   dictionary.value = dictionary.value.filter((entry) => entry.id !== id)
 }
 
+function handleMergeDictionaryPack(packEntries) {
+  if (!Array.isArray(packEntries) || packEntries.length === 0) return
+  const existingKeys = new Set(
+    dictionary.value.map((entry) => entry.from.trim().toLowerCase()),
+  )
+  const additions = packEntries
+    .filter((item) => item?.from && !existingKeys.has(item.from.trim().toLowerCase()))
+    .map((item) => ({
+      id: item.id || `dict-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      from: item.from.trim(),
+      to: item.to.trim(),
+    }))
+
+  if (additions.length > 0) {
+    dictionary.value = [...dictionary.value, ...additions]
+  }
+}
+
+function handleClearDictionary() {
+  dictionary.value = []
+}
+
 async function handleCopyOutputUrl(target) {
   const targetBg =
     target === 'tiktok-chroma'
@@ -704,6 +726,8 @@ watch(rawSourceText, () => {
       @close="isDictionaryOpen = false"
       @add-word="handleAddDictionaryRule"
       @remove-word="handleRemoveDictionaryRule"
+      @merge-pack="handleMergeDictionaryPack"
+      @clear-all="handleClearDictionary"
     />
   </main>
 
@@ -873,6 +897,8 @@ watch(rawSourceText, () => {
       @close="isDictionaryOpen = false"
       @add-word="handleAddDictionaryRule"
       @remove-word="handleRemoveDictionaryRule"
+      @merge-pack="handleMergeDictionaryPack"
+      @clear-all="handleClearDictionary"
     />
   </div>
 </template>

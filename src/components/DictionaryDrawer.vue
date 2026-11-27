@@ -1,7 +1,13 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import {
+  ALL_DICTIONARY_PACKS,
+  DAILY_INDO_PACK,
+  STREAM_TIKTOK_PACK,
+  TECH_CODING_PACK,
+} from '../utils/dictionary.js'
 
-defineProps({
+const props = defineProps({
   open: {
     type: Boolean,
     default: false,
@@ -12,10 +18,20 @@ defineProps({
   },
 })
 
-const emit = defineEmits(['close', 'add-word', 'remove-word'])
+const emit = defineEmits(['close', 'add-word', 'remove-word', 'merge-pack', 'clear-all'])
 
 const fromInput = ref('')
 const toInput = ref('')
+const searchQuery = ref('')
+
+const filteredDictionary = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return props.dictionary
+  return props.dictionary.filter(
+    (entry) =>
+      entry.from.toLowerCase().includes(q) || entry.to.toLowerCase().includes(q),
+  )
+})
 
 function handleSubmit() {
   const from = fromInput.value.trim()
@@ -35,12 +51,14 @@ function handleSubmit() {
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
     @click.self="emit('close')"
   >
-    <div class="w-full max-w-lg rounded-2xl bg-[#161920] border border-white/15 p-5 text-white shadow-2xl">
-      <div class="flex items-center justify-between gap-2 mb-3">
+    <div class="w-full max-w-xl rounded-2xl bg-[#161920] border border-white/15 p-5 text-white shadow-2xl flex flex-col gap-3">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-white">Kamus Koreksi Kata</h2>
+          <h2 class="text-sm font-bold text-white">
+            Kamus Auto-Koreksi ({{ dictionary.length }} aturan)
+          </h2>
           <p class="text-[11px] text-zinc-400">
-            Ganti kata yang sering salah tangkap otomatis (contoh: larapel → Laravel). Tersimpan di localStorage.
+            Ganti kata yang sering salah tangkap otomatis (case-insensitive). Tersimpan di localStorage.
           </p>
         </div>
         <button
@@ -56,7 +74,48 @@ function handleSubmit() {
         </button>
       </div>
 
-      <form class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-3" @submit.prevent="handleSubmit">
+      <!-- 1-Click Pack Loaders -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          data-testid="dict-load-all-btn"
+          class="rounded-lg bg-[#ff6b1a]/15 hover:bg-[#ff6b1a]/25 border border-[#ff6b1a]/40 px-2.5 py-1 text-[11px] font-bold text-[#ff9357] transition-colors cursor-pointer"
+          @click="emit('merge-pack', ALL_DICTIONARY_PACKS)"
+        >
+          + Paket Lengkap ({{ ALL_DICTIONARY_PACKS.length }})
+        </button>
+
+        <button
+          type="button"
+          data-testid="dict-load-tech-btn"
+          class="rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer"
+          @click="emit('merge-pack', TECH_CODING_PACK)"
+        >
+          + Coding & ERP ({{ TECH_CODING_PACK.length }})
+        </button>
+
+        <button
+          type="button"
+          data-testid="dict-load-stream-btn"
+          class="rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer"
+          @click="emit('merge-pack', [...STREAM_TIKTOK_PACK, ...DAILY_INDO_PACK])"
+        >
+          + Live & Harian ({{ STREAM_TIKTOK_PACK.length + DAILY_INDO_PACK.length }})
+        </button>
+
+        <button
+          v-if="dictionary.length > 0"
+          type="button"
+          data-testid="dict-clear-all-btn"
+          class="ml-auto rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/25 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition-colors cursor-pointer"
+          @click="emit('clear-all')"
+        >
+          Kosongkan
+        </button>
+      </div>
+
+      <!-- Add Rule Form -->
+      <form class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2" @submit.prevent="handleSubmit">
         <input
           v-model="fromInput"
           data-testid="dict-from-input"
@@ -82,16 +141,26 @@ function handleSubmit() {
         </button>
       </form>
 
+      <!-- Search Filter -->
+      <input
+        v-if="dictionary.length > 5"
+        v-model="searchQuery"
+        data-testid="dict-search-input"
+        type="text"
+        placeholder="Cari kata di kamus..."
+        class="w-full rounded-xl bg-[#0e1015] border border-white/10 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#ff6b1a]"
+      />
+
       <div
-        v-if="dictionary.length === 0"
+        v-if="filteredDictionary.length === 0"
         class="rounded-xl border border-dashed border-white/15 py-4 text-center text-xs text-zinc-400"
       >
-        Belum ada aturan kamus. Tambahkan kata di atas.
+        {{ dictionary.length === 0 ? 'Belum ada aturan kamus. Klik Paket Lengkap atau tambah di atas.' : 'Tidak ada kata yang cocok dengan pencarian.' }}
       </div>
 
-      <ul v-else class="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+      <ul v-else class="max-h-60 overflow-y-auto space-y-1.5 pr-1">
         <li
-          v-for="entry in dictionary"
+          v-for="entry in filteredDictionary"
           :key="entry.id"
           class="flex items-center justify-between gap-2 rounded-xl bg-[#0e1015] border border-white/10 px-3 py-2 text-xs"
         >

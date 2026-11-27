@@ -66,16 +66,21 @@ describe('App Studio & Overlay integration', () => {
     expect(savedStudio.fontFamily).toBe('Anton')
     expect(savedStudio.uppercase).toBe(true)
 
+    const initialCount = JSON.parse(localStorage.getItem(STORAGE_KEYS.DICTIONARY) || '[]').length
+
     // Open Dictionary modal and add rule
     await wrapper.get('[data-testid="dictionary-toggle-btn"]').trigger('click')
-    await wrapper.get('[data-testid="dict-from-input"]').setValue('view js')
-    await wrapper.get('[data-testid="dict-to-input"]').setValue('Vue.js')
+    await wrapper.get('[data-testid="dict-from-input"]').setValue('contoh kata baru')
+    await wrapper.get('[data-testid="dict-to-input"]').setValue('Contoh Kata Baru')
     await wrapper.get('[data-testid="dictionary-panel"] form').trigger('submit')
     await nextTick()
 
     const savedDict = JSON.parse(localStorage.getItem(STORAGE_KEYS.DICTIONARY))
-    expect(savedDict).toHaveLength(2)
-    expect(savedDict[1]).toMatchObject({ from: 'view js', to: 'Vue.js' })
+    expect(savedDict).toHaveLength(initialCount + 1)
+    expect(savedDict[savedDict.length - 1]).toMatchObject({
+      from: 'contoh kata baru',
+      to: 'Contoh Kata Baru',
+    })
 
     wrapper.unmount()
   })
