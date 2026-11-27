@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALL_DICTIONARY_PACKS,
   applyDictionary,
   chunkWordsFromZero,
+  ERP_AGENCY_PACK,
   MAX_DISPLAY_WORDS,
   normalizeDictionaryList,
   splitAndLimitWords,
@@ -66,5 +68,16 @@ describe('dictionary utilities', () => {
 
     expect(normalized).toHaveLength(1)
     expect(normalized[0]).toEqual({ id: 'a', from: 'larapel', to: 'Laravel' })
+  })
+
+  it('handles mixed Indonesian-English tech and ERP sentences safely without colliding with normal Indonesian words', () => {
+    expect(ALL_DICTIONARY_PACKS.length).toBeGreaterThan(180)
+    expect(ERP_AGENCY_PACK.length).toBeGreaterThan(40)
+
+    const mixed =
+      'kita bikin kompani profil dan lending pej pakai larapel konek pimen getwei mitrens di kantor pos api kompor'
+    expect(applyDictionary(mixed, ALL_DICTIONARY_PACKS)).toBe(
+      'kita bikin Company Profile dan Landing Page pakai Laravel connect Payment Gateway Midtrans di kantor pos api kompor',
+    )
   })
 })

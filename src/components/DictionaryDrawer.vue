@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import {
   ALL_DICTIONARY_PACKS,
   DAILY_INDO_PACK,
+  ERP_AGENCY_PACK,
+  normalizeDictionaryList,
   STREAM_TIKTOK_PACK,
   TECH_CODING_PACK,
 } from '../utils/dictionary.js'
@@ -23,6 +25,8 @@ const emit = defineEmits(['close', 'add-word', 'remove-word', 'merge-pack', 'cle
 const fromInput = ref('')
 const toInput = ref('')
 const searchQuery = ref('')
+const importInputRef = ref(null)
+const importNotice = ref('')
 
 const filteredDictionary = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -41,6 +45,46 @@ function handleSubmit() {
   emit('add-word', { from, to })
   fromInput.value = ''
   toInput.value = ''
+}
+
+function handleExportJson() {
+  if (typeof document === 'undefined' || props.dictionary.length === 0) return
+  const json = JSON.stringify(props.dictionary, null, 2)
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `streamsubs-kamus-${Date.now()}.json`
+  document.body.appendChild(anchor)
+  anchor.click()
+  document.body.removeChild(anchor)
+  URL.revokeObjectURL(url)
+}
+
+function triggerImportClick() {
+  importNotice.value = ''
+  importInputRef.value?.click()
+}
+
+async function handleImportFile(event) {
+  const file = event.target?.files?.[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    const parsed = normalizeDictionaryList(JSON.parse(text))
+    if (parsed.length === 0) {
+      importNotice.value = 'File JSON kosong atau formatnya tidak sesuai.'
+    } else {
+      emit('merge-pack', parsed)
+      importNotice.value = `${parsed.length} aturan dari JSON berhasil digabung.`
+    }
+  } catch {
+    importNotice.value = 'Gagal membaca file JSON kamus.'
+  } finally {
+    if (event.target) {
+      event.target.value = ''
+    }
+  }
 }
 </script>
 
@@ -91,7 +135,16 @@ function handleSubmit() {
           class="rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer"
           @click="emit('merge-pack', TECH_CODING_PACK)"
         >
-          + Coding & ERP ({{ TECH_CODING_PACK.length }})
+          + Coding ({{ TECH_CODING_PACK.length }})
+        </button>
+
+        <button
+          type="button"
+          data-testid="dict-load-erp-btn"
+          class="rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer"
+          @click="emit('merge-pack', ERP_AGENCY_PACK)"
+        >
+          + ERP & Agency ({{ ERP_AGENCY_PACK.length }})
         </button>
 
         <button
@@ -102,6 +155,35 @@ function handleSubmit() {
         >
           + Live & Harian ({{ STREAM_TIKTOK_PACK.length + DAILY_INDO_PACK.length }})
         </button>
+      </div>
+
+      <!-- Backup / Restore & Clear Row -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          data-testid="dict-export-json-btn"
+          :disabled="dictionary.length === 0"
+          class="rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer disabled:opacity-40"
+          @click="handleExportJson"
+        >
+          Export JSON
+        </button>
+
+        <button
+          type="button"
+          data-testid="dict-import-json-btn"
+          class="rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer"
+          @click="triggerImportClick"
+        >
+          Import JSON
+        </button>
+        <input
+          ref="importInputRef"
+          type="file"
+          accept=".json,application/json"
+          class="hidden"
+          @change="handleImportFile"
+        />
 
         <button
           v-if="dictionary.length > 0"
@@ -113,6 +195,10 @@ function handleSubmit() {
           Kosongkan
         </button>
       </div>
+
+      <p v-if="importNotice" class="text-[11px] text-[#C8FF00]">
+        {{ importNotice }}
+      </p>
 
       <!-- Add Rule Form -->
       <form class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2" @submit.prevent="handleSubmit">
