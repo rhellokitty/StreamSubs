@@ -53,6 +53,11 @@ describe('App Studio & Overlay integration', () => {
     await nextTick()
 
     expect(wrapper.find('[data-testid="studio-dashboard"]').exists()).toBe(true)
+    const initialRoom = wrapper.get('[data-testid="room-id-label"]').text()
+    expect(initialRoom).toMatch(/^ss-/)
+    expect(wrapper.get('[data-testid="open-overlay-link"]').attributes('href')).toContain(
+      `room=${initialRoom}`,
+    )
 
     // Switch Quick Preset to Hormozi Punch and verify persisted
     await wrapper.get('[data-testid="quick-preset-select"]').setValue('hormozi-punch')

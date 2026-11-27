@@ -7,9 +7,21 @@ const props = defineProps({
     type: Object,
     required: true,
   },
+  roomId: {
+    type: String,
+    default: '',
+  },
+  syncStatus: {
+    type: String,
+    default: 'connecting',
+  },
+  remoteOverlayConnected: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['update-settings', 'copy-output-url'])
+const emit = defineEmits(['update-settings', 'copy-output-url', 'regenerate-room'])
 
 const copiedTarget = ref('')
 
@@ -151,6 +163,47 @@ function handleCopy(target) {
           @input="updateField('boxOpacity', Number($event.target.value))"
         />
       </div>
+    </div>
+
+    <!-- Live Room Sync Bar -->
+    <div
+      class="rounded-xl bg-[#0e1015] border border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <span
+          class="w-2 h-2 rounded-full shrink-0"
+          :class="
+            syncStatus === 'connected'
+              ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+              : syncStatus === 'offline'
+                ? 'bg-rose-500'
+                : 'bg-amber-400 animate-pulse'
+          "
+        ></span>
+        <span class="text-zinc-400 shrink-0">Room:</span>
+        <code
+          data-testid="room-id-label"
+          class="font-bold text-zinc-100 truncate"
+        >
+          {{ roomId }}
+        </code>
+        <span
+          v-if="remoteOverlayConnected"
+          class="rounded-full bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 shrink-0"
+        >
+          Tautan Aktif
+        </span>
+      </div>
+
+      <button
+        type="button"
+        data-testid="regenerate-room-btn"
+        class="rounded-lg bg-white/8 hover:bg-white/15 px-2 py-0.5 text-[10px] font-bold text-zinc-300 transition-colors cursor-pointer shrink-0"
+        title="Buat kode room baru"
+        @click="emit('regenerate-room')"
+      >
+        Acak
+      </button>
     </div>
 
     <!-- 2x2 Output URL Buttons -->

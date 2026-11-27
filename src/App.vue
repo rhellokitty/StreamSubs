@@ -7,6 +7,7 @@ import StudioPreview from './components/StudioPreview.vue'
 import StylePanel from './components/StylePanel.vue'
 import SubtitleDisplay from './components/SubtitleDisplay.vue'
 import TypographyPanel from './components/TypographyPanel.vue'
+import { generateRoomId, useRoomSync } from './composables/useRoomSync.js'
 import { useSessionRecorder } from './composables/useSessionRecorder.js'
 import { useSpeechRecognition } from './composables/useSpeechRecognition.js'
 import { useTranslator } from './composables/useTranslator.js'
@@ -25,6 +26,7 @@ import {
   encodeOverlayPayload,
   normalizeStudioSettings,
   QUICK_PRESETS,
+  ROOM_ID_STORAGE_KEY,
   STUDIO_STORAGE_KEY,
 } from './utils/studioConfig.js'
 
@@ -54,7 +56,17 @@ function detectOverlayMode() {
   )
 }
 
+function getInitialRoomId() {
+  if (typeof window === 'undefined') return generateRoomId()
+  const params = new URLSearchParams(window.location.search)
+  const urlRoom = params.get('room')?.trim()
+  if (urlRoom) return urlRoom
+  const stored = localStorage.getItem(ROOM_ID_STORAGE_KEY)?.trim()
+  return stored || generateRoomId()
+}
+
 const isOverlayMode = ref(detectOverlayMode())
+const roomId = ref(getInitialRoomId())
 const studioSettings = ref(createDefaultStudioSettings())
 const dictionary = ref([])
 const backgroundMode = ref(BACKGROUND_MODES.TRANSPARENT)
@@ -68,7 +80,7 @@ const manualPreviewText = ref('')
 const outputNotice = ref('')
 const isExiting = ref(false)
 
-// Overlay hover & remote broadcast mirror state
+// Overlay hover & remote sync mirror state
 const isCursorActive = ref(true)
 const remoteWords = ref([])
 const remoteListening = ref(false)
@@ -78,7 +90,6 @@ let demoTimer = null
 let autoClearTimer = null
 let exitPhaseTimer = null
 let demoWordIndex = 0
-let broadcastChannel = null
 
 const {
   isSupported,
@@ -129,11 +140,7 @@ const localWordsArray = computed(() =>
 )
 
 const wordsArray = computed(() => {
-  if (
-    isOverlayMode.value &&
-    localWordsArray.value.length === 0 &&
-    remoteWords.value.length > 0
-  ) {
+  if (isOverlayMode.value && localWordsArray.value.length === 0) {
     return remoteWords.value.slice(-studioSettings.value.maxWords)
   }
   return localWordsArray.value
@@ -143,19 +150,26 @@ const isLiveOnAir = computed(
   () => isListening.value || isDemoRunning.value || remoteListening.value,
 )
 
-const overlayUrl = computed(() => {
+function buildOverlayLink(targetBackgroundMode = backgroundMode.value, forceHttps = false) {
   if (typeof window === 'undefined') return '?overlay=1'
   const cfg = encodeOverlayPayload(
     studioSettings.value,
-    backgroundMode.value,
+    targetBackgroundMode,
     dictionary.value,
   )
   const url = new URL(window.location.href)
   url.search = ''
   url.searchParams.set('overlay', '1')
+  url.searchParams.set('room', roomId.value)
   url.searchParams.set('cfg', cfg)
+
+  if (forceHttps && url.protocol === 'http:' && url.hostname !== 'localhost') {
+    url.protocol = 'https:'
+  }
   return url.toString()
-})
+}
+
+const overlayUrl = computed(() => buildOverlayLink(backgroundMode.value))
 
 const overlayPositionClass = computed(() => {
   if (studioSettings.value.position === 'top') return 'justify-start pt-10'
@@ -172,20 +186,30 @@ const showOverlayDock = computed(
   () => isOverlayMode.value && (isCursorActive.value || isDictionaryOpen.value),
 )
 
+const { syncStatus, remoteOverlayConnected, publishState } = useRoomSync({
+  roomId,
+  isOverlayMode,
+  onOverlayHello: () => {
+    broadcastState()
+  },
+  onRemoteState: (data) => {
+    if (Array.isArray(data.words)) remoteWords.value = data.words
+    if (data.settings) studioSettings.value = normalizeStudioSettings(data.settings)
+    if (data.backgroundMode) backgroundMode.value = data.backgroundMode
+    remoteListening.value = Boolean(data.isListening)
+    isExiting.value = Boolean(data.isExiting)
+  },
+})
+
 function broadcastState() {
-  if (!broadcastChannel || isOverlayMode.value) return
-  try {
-    broadcastChannel.postMessage({
-      type: 'SYNC_STATE',
-      words: localWordsArray.value,
-      settings: JSON.parse(JSON.stringify(studioSettings.value)),
-      backgroundMode: backgroundMode.value,
-      isListening: isListening.value || isDemoRunning.value,
-      isExiting: isExiting.value,
-    })
-  } catch {
-    // Ignore serialization errors
-  }
+  if (isOverlayMode.value) return
+  publishState({
+    words: localWordsArray.value,
+    settings: JSON.parse(JSON.stringify(studioSettings.value)),
+    backgroundMode: backgroundMode.value,
+    isListening: isListening.value || isDemoRunning.value,
+    isExiting: isExiting.value,
+  })
 }
 
 function clearAutoClearTimers() {
@@ -381,6 +405,14 @@ function handleSetBackground(mode) {
   }
 }
 
+function handleRegenerateRoom() {
+  roomId.value = generateRoomId()
+  outputNotice.value = `Room ID diperbarui menjadi ${roomId.value}. Salin ulang URL overlay.`
+  setTimeout(() => {
+    outputNotice.value = ''
+  }, 3500)
+}
+
 function handleAddDictionaryRule({ from, to }) {
   const cleanFrom = from.trim()
   const cleanTo = to.trim()
@@ -417,22 +449,7 @@ async function handleCopyOutputUrl(target) {
       ? BACKGROUND_MODES.CHROMA
       : BACKGROUND_MODES.TRANSPARENT
 
-  const cfg = encodeOverlayPayload(
-    studioSettings.value,
-    targetBg,
-    dictionary.value,
-  )
-
-  const url = new URL(window.location.href)
-  url.search = ''
-  url.searchParams.set('overlay', '1')
-  url.searchParams.set('cfg', cfg)
-
-  if (target === 'tiktok-https' && url.protocol === 'http:' && url.hostname !== 'localhost') {
-    url.protocol = 'https:'
-  }
-
-  const finalUrl = url.toString()
+  const finalUrl = buildOverlayLink(targetBg, target === 'tiktok-https')
   try {
     await navigator.clipboard?.writeText(finalUrl)
   } catch {
@@ -440,19 +457,27 @@ async function handleCopyOutputUrl(target) {
   }
 
   if (target === 'tiktok-https' && window.location.protocol === 'http:') {
-    outputNotice.value = 'URL overlay disalin. Catatan: deploy ke HTTPS agar mic berjalan di TikTok Studio.'
+    outputNotice.value = `URL Live Room (${roomId.value}) disalin. Deploy ke HTTPS agar diterima Tautan TikTok.`
   } else if (target === 'tiktok-chroma') {
-    outputNotice.value = 'URL TikTok Chroma (#00FF00) disalin ke clipboard.'
+    outputNotice.value = `URL TikTok Chroma (${roomId.value}) disalin ke clipboard.`
   } else {
-    outputNotice.value = `URL Overlay ${target.toUpperCase()} disalin ke clipboard.`
+    outputNotice.value = `URL Overlay ${target.toUpperCase()} (Room ${roomId.value}) disalin — siap sinkron dari Chrome!`
   }
 
   setTimeout(() => {
     outputNotice.value = ''
-  }, 3500)
+  }, 3800)
 }
 
 onMounted(() => {
+  if (!isOverlayMode.value) {
+    try {
+      localStorage.setItem(ROOM_ID_STORAGE_KEY, roomId.value)
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
   const savedBg = localStorage.getItem(STORAGE_KEYS.BACKGROUND_MODE)
   if (savedBg === BACKGROUND_MODES.TRANSPARENT || savedBg === BACKGROUND_MODES.CHROMA) {
     backgroundMode.value = savedBg
@@ -480,6 +505,10 @@ onMounted(() => {
 
   // Apply parameterized URL config if launched via OBS / Streamlabs / TikTok URL
   const params = new URLSearchParams(window.location.search)
+  const urlRoom = params.get('room')?.trim()
+  if (urlRoom) {
+    roomId.value = urlRoom
+  }
   const encodedCfg = params.get('cfg')
   if (encodedCfg) {
     const decoded = decodeOverlayPayload(encodedCfg)
@@ -489,21 +518,6 @@ onMounted(() => {
   }
 
   isStorageLoaded.value = true
-
-  if (typeof BroadcastChannel !== 'undefined') {
-    broadcastChannel = new BroadcastChannel('streamsubs-sync')
-    if (isOverlayMode.value) {
-      broadcastChannel.onmessage = (event) => {
-        const data = event?.data
-        if (!data || data.type !== 'SYNC_STATE') return
-        if (Array.isArray(data.words)) remoteWords.value = data.words
-        if (data.settings) studioSettings.value = normalizeStudioSettings(data.settings)
-        if (data.backgroundMode) backgroundMode.value = data.backgroundMode
-        remoteListening.value = Boolean(data.isListening)
-        isExiting.value = Boolean(data.isExiting)
-      }
-    }
-  }
 
   if (isOverlayMode.value) {
     resetInactivityTimer()
@@ -520,16 +534,24 @@ onUnmounted(() => {
   if (inactivityTimer !== null) clearTimeout(inactivityTimer)
   clearAutoClearTimers()
   stopDemo()
-  if (broadcastChannel) {
-    broadcastChannel.close()
-    broadcastChannel = null
-  }
   window.removeEventListener('mousemove', handleUserActivity)
   window.removeEventListener('mousedown', handleUserActivity)
   window.removeEventListener('touchstart', handleUserActivity)
   window.removeEventListener('keydown', handleKeyDown)
   document.removeEventListener('mouseleave', handleViewportLeave)
 })
+
+watch(
+  roomId,
+  (nextRoom) => {
+    if (!isStorageLoaded.value || isOverlayMode.value || !nextRoom) return
+    try {
+      localStorage.setItem(ROOM_ID_STORAGE_KEY, nextRoom)
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
+)
 
 watch(
   dictionary,
@@ -584,7 +606,7 @@ watch(rawSourceText, () => {
 </script>
 
 <template>
-  <!-- OVERLAY MODE (OBS / Streamlabs / TikTok Capture) -->
+  <!-- OVERLAY MODE (OBS / Streamlabs / TikTok Tautan & Capture) -->
   <main
     v-if="isOverlayMode"
     data-testid="stream-stage"
@@ -602,6 +624,16 @@ watch(rawSourceText, () => {
           : 'opacity-0 -translate-y-3 pointer-events-none'
       "
     >
+      <span
+        class="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-zinc-200"
+      >
+        <span
+          class="w-2 h-2 rounded-full"
+          :class="syncStatus === 'connected' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'"
+        ></span>
+        <span>{{ roomId }}</span>
+      </span>
+
       <button
         type="button"
         data-testid="mic-toggle-btn"
@@ -712,10 +744,21 @@ watch(rawSourceText, () => {
 
         <div class="flex items-center gap-2">
           <span
+            data-testid="header-sync-badge"
             class="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/35 px-3 py-1 text-xs font-bold text-emerald-300"
+            title="Live Room Sync menghubungkan Chrome ke Tautan TikTok / OBS"
           >
-            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>Studio Ready</span>
+            <span
+              class="w-2 h-2 rounded-full"
+              :class="
+                syncStatus === 'connected'
+                  ? 'bg-emerald-400'
+                  : syncStatus === 'offline'
+                    ? 'bg-rose-400'
+                    : 'bg-amber-400 animate-pulse'
+              "
+            ></span>
+            <span>{{ syncStatus === 'connected' ? `Sync: ${roomId}` : 'Connecting Sync...' }}</span>
           </span>
 
           <span
@@ -806,8 +849,12 @@ watch(rawSourceText, () => {
 
         <OutputPanel
           :settings="studioSettings"
+          :room-id="roomId"
+          :sync-status="syncStatus"
+          :remote-overlay-connected="remoteOverlayConnected"
           @update-settings="handleUpdateSettings"
           @copy-output-url="handleCopyOutputUrl"
+          @regenerate-room="handleRegenerateRoom"
         />
 
         <p

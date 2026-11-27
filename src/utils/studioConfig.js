@@ -1,6 +1,7 @@
 import { BACKGROUND_MODES } from './dictionary.js'
 
 export const STUDIO_STORAGE_KEY = 'streamsubs:studioSettings'
+export const ROOM_ID_STORAGE_KEY = 'streamsubs:roomId'
 
 export const FONT_OPTIONS = [
   { id: 'Rubik', label: 'Rubik — Geometric', stack: "'Rubik', system-ui, sans-serif" },
